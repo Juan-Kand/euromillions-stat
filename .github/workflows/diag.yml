@@ -5,18 +5,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          curl -sS -m 40 -A 'Mozilla/5.0' -o /tmp/p.html https://www.euro-millions.com/results/01-12-2026
-          echo "=== size $(wc -c </tmp/p.html)"
+          for d in 01-12-2026 27-11-2026; do curl -sS -m 40 -A 'Mozilla/5.0' -o /tmp/$d.html https://www.euro-millions.com/results/$d; done
           python3 - <<'P'
           import re
-          h=open('/tmp/p.html',encoding='utf8',errors='ignore').read()
-          i=h.find('ball')
-          print(re.sub(r'\s+',' ',h[max(0,i-1500):i+2500]))
-          print("=== JACKPOT")
-          for m in re.finditer(r'(?i)jackpot',h):
-              print(re.sub(r'\s+',' ',h[max(0,m.start()-150):m.start()+250])); print('--')
-              break
-          print("=== rank1/winners")
-          j=h.find('Match 5')
-          print(re.sub(r'\s+',' ',h[max(0,j-200):j+700]))
+          for d in ['01-12-2026','27-11-2026']:
+              h=open('/tmp/%s.html'%d,encoding='utf8',errors='ignore').read()
+              print("######",d)
+              i=h.find('class="ball"'); print("BALLS:",re.sub(r'\s+',' ',h[max(0,i-300):i+900]))
+              for k in ['Match 5 + 2','Jackpot']:
+                  for m in list(re.finditer(re.escape(k),h))[:6]:
+                      s=re.sub(r'\s+',' ',h[max(0,m.start()-100):m.start()+300])
+                      if '&pound;' in s or '&euro;' in s or '€' in s: print(k,'>>',s); print('--')
+              print("EURO:",[re.sub(r'\s+',' ',h[max(0,m.start()-120):m.start()+80]) for m in list(re.finditer(r'&euro;|€',h))[:4]])
           P
