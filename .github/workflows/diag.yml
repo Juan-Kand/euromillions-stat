@@ -1,0 +1,10 @@
+name: Diagnostic source
+on: workflow_dispatch
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "=== API year=2026 (fin)"; curl -sS -m 40 'https://euromillions.api.pedromealha.dev/v1/draws?year=2026' | head -c 1500; echo
+          echo "=== API sans filtre"; curl -sS -m 40 'https://euromillions.api.pedromealha.dev/v1/draws' | head -c 800; echo
+          echo "=== euro-millions.com 2026-11-28 / 12-02"; for d in 02-12-2026 28-11-2026 27-11-2026; do curl -sS -m 40 -A 'Mozilla/5.0' -o /tmp/p.html -w "$d HTTP %{http_code} %{size_download}\n" https://www.euro-millions.com/results/$d; grep -oE 'class="(new )?ball[^"]*"[^>]*>[0-9]+|lucky-star[^>]*>[0-9]+' /tmp/p.html | head -12; done
