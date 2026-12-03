@@ -6,13 +6,17 @@ const m=html.match(/const RAW=`([\s\S]*?)`;/);
 if(!m)throw new Error('RAW introuvable');
 let lines=m[1].trim().split('\n');
 const last=lines[lines.length-1].slice(0,10);
-const fetchFn=global.fetch;
 async function page(date){
   const [y,mo,d]=date.split('-');
-  const r=await fetchFn(`https://www.euro-millions.com/results/${d}-${mo}-${y}`,{headers:{'user-agent':'Mozilla/5.0'},signal:AbortSignal.timeout(40000)});
-  if(r.status===404)return null;
-  if(!r.ok)throw new Error(`${date} -> HTTP ${r.status}`);
-  return r.text();
+  const url=`https://www.euro-millions.com/results/${d}-${mo}-${y}`;
+  if(global.fetchMock){const r=await global.fetchMock(url);if(r.status===404)return null;return r.text()}
+  const {spawnSync}=require('child_process');
+  const r=spawnSync('curl',['-sS','-m','40','-A','Mozilla/5.0','-w','\n%{http_code}',url],{encoding:'utf8',maxBuffer:20e6});
+  if(r.status!==0)throw new Error(`${date} -> curl : ${r.stderr.trim()}`);
+  const i=r.stdout.lastIndexOf('\n');const code=r.stdout.slice(i+1).trim();
+  if(code==='404')return null;
+  if(code!=='200')throw new Error(`${date} -> HTTP ${code}`);
+  return r.stdout.slice(0,i);
 }
 function parse(date,h){
   const ul=h.match(/<ul class="balls" id="ballsAscending">([\s\S]*?)<\/ul>/);
