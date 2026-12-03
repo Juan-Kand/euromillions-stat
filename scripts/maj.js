@@ -1,56 +1,58 @@
-// Mise à jour automatique de index.html depuis l'API publique euromillions.api.pedromealha.dev
-// (données issues de euro-millions.com). Ne modifie rien si la réponse est inattendue.
+// Mise à jour automatique de index.html depuis euro-millions.com (pages /results/JJ-MM-AAAA).
+// Ne modifie rien si une page a un format inattendu.
 const fs=require('fs');
-const BASE='https://euromillions.api.pedromealha.dev/v1/draws';
 const html=fs.readFileSync('index.html','utf8');
 const m=html.match(/const RAW=`([\s\S]*?)`;/);
 if(!m)throw new Error('RAW introuvable');
 let lines=m[1].trim().split('\n');
 const last=lines[lines.length-1].slice(0,10);
-const pad=n=>String(n).padStart(2,'0');
-async function get(url){
-  const r=await fetch(url,{headers:{accept:'application/json'}});
-  if(!r.ok)throw new Error(url+' -> HTTP '+r.status);
-  return r.json();
+const fetchFn=global.fetch;
+async function page(date){
+  const [y,mo,d]=date.split('-');
+  const r=await fetchFn(`https://www.euro-millions.com/results/${d}-${mo}-${y}`,{headers:{'user-agent':'Mozilla/5.0'},signal:AbortSignal.timeout(40000)});
+  if(r.status===404)return null;
+  if(!r.ok)throw new Error(`${date} -> HTTP ${r.status}`);
+  return r.text();
 }
-function norm(x){
-  const date=String(x.date||x.draw_date||'').slice(0,10);
-  const n=(x.numbers||x.main_numbers||[]).map(Number).sort((a,b)=>a-b);
-  const s=(x.stars||x.lucky_stars||[]).map(Number).sort((a,b)=>a-b);
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||n.length!==5||s.length!==2||[...n,...s].some(v=>!(v>0)))return null;
-  let amount=null,won=null;
-  const prizes=x.prizes||x.prize_breakdown;
-  if(Array.isArray(prizes)){const p=prizes.find(p=>+p.rank===1)||prizes[0];if(p){amount=+p.prize||+p.amount||null;won=(+p.winners||0)>0}}
-  if(x.has_winner!==undefined)won=!!x.has_winner;
-  if(x.jackpot&&!amount)amount=+x.jackpot;
-  return{date,n,s,amount,won};
+function parse(date,h){
+  const ul=h.match(/<ul class="balls" id="ballsAscending">([\s\S]*?)<\/ul>/);
+  if(!ul)throw new Error(`${date} : bloc des numéros introuvable`);
+  const nums=[...ul[1].matchAll(/<li class="resultBall ball">\s*(\d+)\s*<\/li>/g)].map(x=>+x[1]);
+  const stars=[...ul[1].matchAll(/<li class="resultBall lucky-star">\s*(\d+)\s*<\/li>/g)].map(x=>+x[1]);
+  if(nums.length!==5||stars.length!==2||nums.some(n=>n<1||n>50)||stars.some(s=>s<1||s>12))throw new Error(`${date} : numéros invalides ${nums}|${stars}`);
+  nums.sort((a,b)=>a-b);stars.sort((a,b)=>a-b);
+  // le jour affiché doit correspondre à la date demandée
+  const hd=h.match(/<div class="h3"[^>]*>\s*([A-Za-z]+) (\d+)<sup>[a-z]+<\/sup> ([A-Za-z]+) (\d{4})/);
+  if(hd){const t=new Date(`${hd[2]} ${hd[3]} ${hd[4]} 12:00:00 UTC`).toISOString().slice(0,10);if(t!==date)throw new Error(`${date} : page d'un autre jour (${t})`)}
+  let l=`${date} ${nums.join(' ')} | ${stars.join(' ')}`;
+  const jp=h.match(/Jackpot:\s*<div class="title2"[^>]*>\s*&euro;([\d,]+)\s*<\/div>/);
+  const tb=h.match(/<tbody>([\s\S]*?)<\/tr>/);
+  if(jp&&tb){const won=!/Rollover/i.test(tb[1]);l+=` | ${jp[1].replace(/,/g,'')} ${won?'G':'R'}`}
+  return l;
 }
 (async()=>{
-  const y=new Date().getUTCFullYear();
-  let raw=[];
-  for(const yr of [y-1<+last.slice(0,4)?y:+last.slice(0,4),y].filter((v,i,a)=>a.indexOf(v)===i)){
-    const j=await get(`${BASE}?year=${yr}`);
-    raw=raw.concat(Array.isArray(j)?j:(j.draws||j.data||[]));
+  const added=[];
+  const d=new Date(last+'T12:00:00Z');
+  const today=new Date();
+  for(;;){
+    d.setUTCDate(d.getUTCDate()+1);
+    if(d>today)break;
+    if(![2,5].includes(d.getUTCDay()))continue;
+    const date=d.toISOString().slice(0,10);
+    const h=await page(date);
+    if(h===null){console.log(date,': pas encore publié');break}
+    const l=parse(date,h);added.push(l);console.log('Ajout :',l);
   }
-  const draws=raw.map(norm).filter(Boolean).filter(d=>d.date>last).sort((a,b)=>a.date.localeCompare(b.date));
-  if(!raw.length||(raw.length&&!raw.some(norm)))throw new Error('Format de réponse inattendu : '+JSON.stringify(raw[0]));
-  if(!draws.length){console.log('Rien de nouveau (dernier :',last+')');return}
-  for(const d of draws){
-    const dow=new Date(d.date+'T12:00:00Z').getUTCDay();
-    if(dow!==2&&dow!==5)throw new Error('Date inattendue '+d.date);
-    let l=`${d.date} ${d.n.join(' ')} | ${d.s.join(' ')}`;
-    if(d.amount&&d.won!==null)l+=` | ${Math.round(d.amount)} ${d.won?'G':'R'}`;
-    lines.push(l);console.log('Ajout :',l);
-  }
+  if(!added.length){console.log('Rien de nouveau (dernier :',last+')');return}
+  lines=lines.concat(added);
   const newest=lines[lines.length-1].slice(0,10);
   const c=new Date(newest+'T12:00:00Z');c.setUTCMonth(c.getUTCMonth()-24);
   const lim=c.toISOString().slice(0,10);
   lines=lines.filter(l=>l.slice(0,10)>lim);
-  // prochain tirage : prochain mardi/vendredi ; jackpot inconnu => jp:0 ("pas encore annoncé")
   const nd=new Date(newest+'T12:00:00Z');do{nd.setUTCDate(nd.getUTCDate()+1)}while(![2,5].includes(nd.getUTCDay()));
   const nextDate=nd.toISOString().slice(0,10);
   let out=html.replace(/const RAW=`[\s\S]*?`;/,()=>'const RAW=`'+lines.join('\n')+'`;');
   out=out.replace(/const NEXT=\{date:'[^']*',jp:\d+/,`const NEXT={date:'${nextDate}',jp:0`);
   fs.writeFileSync('index.html',out);
-  console.log('Mis à jour jusqu\'au',newest,'| prochain',nextDate);
+  console.log("Mis à jour jusqu'au",newest,'| prochain',nextDate);
 })().catch(e=>{console.error('ERREUR :',e.message);process.exit(1)});
