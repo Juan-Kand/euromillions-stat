@@ -5,6 +5,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          echo "=== API year=2026 (fin)"; curl -sS -m 40 'https://euromillions.api.pedromealha.dev/v1/draws?year=2026' | head -c 1500; echo
-          echo "=== API sans filtre"; curl -sS -m 40 'https://euromillions.api.pedromealha.dev/v1/draws' | head -c 800; echo
-          echo "=== euro-millions.com 2026-11-28 / 12-02"; for d in 02-12-2026 28-11-2026 27-11-2026; do curl -sS -m 40 -A 'Mozilla/5.0' -o /tmp/p.html -w "$d HTTP %{http_code} %{size_download}\n" https://www.euro-millions.com/results/$d; grep -oE 'class="(new )?ball[^"]*"[^>]*>[0-9]+|lucky-star[^>]*>[0-9]+' /tmp/p.html | head -12; done
+          curl -sS -m 40 -A 'Mozilla/5.0' -o /tmp/p.html https://www.euro-millions.com/results/01-12-2026
+          echo "=== size $(wc -c </tmp/p.html)"
+          python3 - <<'P'
+          import re
+          h=open('/tmp/p.html',encoding='utf8',errors='ignore').read()
+          i=h.find('ball')
+          print(re.sub(r'\s+',' ',h[max(0,i-1500):i+2500]))
+          print("=== JACKPOT")
+          for m in re.finditer(r'(?i)jackpot',h):
+              print(re.sub(r'\s+',' ',h[max(0,m.start()-150):m.start()+250])); print('--')
+              break
+          print("=== rank1/winners")
+          j=h.find('Match 5')
+          print(re.sub(r'\s+',' ',h[max(0,j-200):j+700]))
+          P
